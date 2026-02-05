@@ -1,0 +1,19 @@
+# AgentViewer Dashboard Configuration
+#
+# List your workstations below. Each workstation runs an agentviewer daemon.
+# The 'hostname' is used for display and Windsurf SSH Remote links.
+# The 'address' is the Tailscale IP or DNS name to reach the daemon.
+
+workstations:
+  - hostname: linux-ws-1       # Used in Windsurf links: windsurf://vscode-remote/ssh-remote+linux-ws-1/...
+    address: 100.64.0.1        # Tailscale IP
+    # port: 7420               # Optional, defaults to 7420
+
+  - hostname: linux-ws-2
+    address: 100.64.0.2
+
+# How often to poll daemons (seconds). Default: 30
+# poll_interval_seconds: 30
+
+# Dashboard HTTP port. Default: 7421
+# dashboard_port: 7421
