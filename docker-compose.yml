@@ -1,0 +1,17 @@
+version: "3.8"
+
+services:
+  agentviewer-daemon:
+    build: .
+    ports:
+      - "7420:7420"
+    volumes:
+      # Mount Claude data (read-only)
+      - ${HOME}/.claude:/home/app/.claude:ro
+      # Mount your project directories (read-only) — customize per workstation
+      - /home/yuwen/projects:/home/yuwen/projects:ro
+      # Add more volume mounts as needed for other project directories
+    environment:
+      - HOSTNAME=${HOSTNAME:-my-workstation}
+      - AGENTVIEWER_CLAUDE_DIR=/home/app/.claude
+    restart: unless-stopped
