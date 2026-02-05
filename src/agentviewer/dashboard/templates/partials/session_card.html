@@ -15,7 +15,7 @@
         <div class="git-branch">{{ session.git_branch }}</div>
         {% endif %}
         {% if session.windsurf_link %}
-        <a href="{{ session.windsurf_link }}" class="windsurf-link">Open in Windsurf</a>
+        <a href="{{ session.windsurf_link }}" class="windsurf-link" target="_blank" rel="noopener">Open in Windsurf</a>
         {% endif %}
         {% if session.diff.files_changed > 0 %}
         <div class="diff-summary"

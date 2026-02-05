@@ -29,10 +29,29 @@ class DaemonPoller:
             report = WorkstationReport.model_validate(response.json())
             # Enrich each session with windsurf_link
             for session in report.sessions:
-                path = session.worktree_path.lstrip("/")
-                session.windsurf_link = (
-                    f"windsurf://vscode-remote/ssh-remote+{ws.hostname}/{path}"
-                )
+                if self.config.windsurf_open_mode == "reuse_window":
+                    session.windsurf_link = (
+                        f"/api/open/{ws.hostname}/{session.session_id}"
+                    )
+                else:
+                    path = session.worktree_path.lstrip("/")
+                    try:
+                        session.windsurf_link = (
+                            self.config.windsurf_link_template.format(
+                                hostname=ws.hostname,
+                                path=path,
+                                worktree_path=session.worktree_path,
+                                session_id=session.session_id,
+                            )
+                        )
+                    except (KeyError, ValueError) as e:
+                        logger.warning(
+                            "Invalid windsurf_link_template (%s); falling back to default",
+                            e,
+                        )
+                        session.windsurf_link = (
+                            f"windsurf://vscode-remote/ssh-remote+{ws.hostname}/{path}"
+                        )
             return report
         except httpx.ConnectError as e:
             logger.warning("Connection error polling %s: %s", ws.hostname, e)

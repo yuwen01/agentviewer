@@ -17,3 +17,17 @@ workstations:
 
 # Dashboard HTTP port. Default: 7421
 # dashboard_port: 7421
+
+# How to open Windsurf from the dashboard:
+# - "url": use windsurf:// URL scheme (default)
+# - "reuse_window": call local `surf --reuse-window` (reuses existing window)
+# windsurf_open_mode: "url"
+
+# Windsurf link template. Available fields:
+# - {hostname}: workstation hostname (SSH alias)
+# - {path}: worktree path without leading slash
+# - {worktree_path}: original worktree path
+# - {session_id}: session identifier
+# Default:
+# windsurf://vscode-remote/ssh-remote+{hostname}/{path}
+# windsurf_link_template: "windsurf://vscode-remote/ssh-remote+{hostname}/{path}"

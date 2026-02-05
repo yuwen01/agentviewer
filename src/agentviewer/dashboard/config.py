@@ -14,6 +14,10 @@ class DashboardConfig(BaseModel):
     workstations: list[WorkstationConfig]
     poll_interval_seconds: int = 30
     dashboard_port: int = 7421
+    windsurf_link_template: str = (
+        "windsurf://vscode-remote/ssh-remote+{hostname}/{path}"
+    )
+    windsurf_open_mode: str = "url"
 
 
 def load_config(path: str | None = None) -> DashboardConfig:

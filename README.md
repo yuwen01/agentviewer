@@ -40,8 +40,8 @@ The dashboard polls all configured daemons over your Tailscale VPN network every
 
 - Python 3.12+
 - [uv](https://docs.astral.sh/uv/) package manager
-- Docker (for daemon deployment on workstations)
 - Tailscale VPN connecting your workstations and dashboard machine
+- Docker (optional, for containerized daemon deployment)
 
 ### Dashboard Setup
 
@@ -76,7 +76,33 @@ The dashboard polls all configured daemons over your Tailscale VPN network every
 
 ### Daemon Setup
 
-On each Linux workstation, deploy the daemon as a Docker container:
+On each Linux workstation, run the daemon either directly or via Docker.
+
+#### Option A: Direct (recommended)
+
+1. Clone the repo and install dependencies on the workstation:
+
+   ```bash
+   git clone https://github.com/your-org/agentviewer.git
+   cd agentviewer
+   uv sync
+   ```
+
+2. Start the daemon:
+
+   ```bash
+   uv run python scripts/run_daemon.py
+   ```
+
+   To run it in the background:
+
+   ```bash
+   nohup uv run python scripts/run_daemon.py > /tmp/agentviewer-daemon.log 2>&1 &
+   ```
+
+   The daemon starts on port 7420 and discovers sessions from `~/.claude/projects/`.
+
+#### Option B: Docker
 
 1. Build the image:
 
@@ -97,7 +123,7 @@ On each Linux workstation, deploy the daemon as a Docker container:
      --name agentviewer-daemon \
      -p 7420:7420 \
      -v ~/.claude:/home/app/.claude:ro \
-     -v /home/yuwen/projects:/home/yuwen/projects:ro \
+     -v /home/$USER/projects:/home/$USER/projects:ro \
      -e HOSTNAME=$(hostname) \
      -e AGENTVIEWER_CLAUDE_DIR=/home/app/.claude \
      --restart unless-stopped \
@@ -124,7 +150,26 @@ workstations:
 
 # Dashboard HTTP port. Default: 7421
 # dashboard_port: 7421
+
+# How to open Windsurf from the dashboard:
+# - "url": use windsurf:// URL scheme (default)
+# - "reuse_window": call local `surf --reuse-window` (reuses existing window)
+# windsurf_open_mode: "url"
+
+# Windsurf link template. Available fields:
+# - {hostname}: workstation hostname (SSH alias)
+# - {path}: worktree path without leading slash
+# - {worktree_path}: original worktree path
+# - {session_id}: session identifier
+# Default:
+# windsurf://vscode-remote/ssh-remote+{hostname}/{path}
+# windsurf_link_template: "windsurf://vscode-remote/ssh-remote+{hostname}/{path}"
 ```
+
+- **hostname**: Used for display and to build Windsurf SSH Remote links (default `windsurf://vscode-remote/ssh-remote+<hostname>/...`). Can be a simple name like `linux-ws-1` or `user@host` format like `yuwen@my-server`. Must match an entry in your `~/.ssh/config` or be otherwise SSH-resolvable for the Windsurf links to work.
+- **address**: The Tailscale IP or DNS name the dashboard uses to reach the daemon's HTTP API. This is separate from `hostname` so you can use a friendly SSH alias while polling via Tailscale IP.
+- **windsurf_open_mode**: Choose how the dashboard opens Windsurf. Use `reuse_window` to reuse your existing window via the `surf` CLI.
+- **windsurf_link_template**: Optional format string to customize how the Windsurf link is generated when `windsurf_open_mode` is `url`. See fields above.
 
 The config file is loaded from the `AGENTVIEWER_CONFIG` environment variable, or `./config.yaml` by default.
 
@@ -202,3 +247,33 @@ uv run python scripts/run_dashboard.py
 ```
 
 The dashboard starts on port 7421 (configurable via `dashboard_port` in `config.yaml`). Make sure `config.yaml` exists with your workstation list.
+
+## Troubleshooting
+
+### Verify daemon is running on a workstation
+
+From your Mac, check the health endpoint:
+
+```bash
+curl http://<tailscale-ip>:7420/health
+```
+
+Expected response:
+
+```json
+{"hostname":"my-workstation","status":"ok","session_count":5,"version":"0.1.0"}
+```
+
+### Daemon not reachable
+
+1. **Check Tailscale connectivity**: `ping <tailscale-ip>`
+2. **SSH in and verify the daemon process**: `ssh <host> "ss -tlnp | grep 7420"`
+3. **Check daemon logs**: If running in the background, check `/tmp/agentviewer-daemon.log`
+4. **Start the daemon** if it's not running:
+   ```bash
+   ssh <host> "cd /path/to/agentviewer && nohup uv run python scripts/run_daemon.py > /tmp/agentviewer-daemon.log 2>&1 &"
+   ```
+
+### Dashboard shows a workstation as offline
+
+The dashboard handles partial failures gracefully — if one daemon is unreachable, other workstations still display. Check the daemon on the affected workstation using the steps above.

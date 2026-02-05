@@ -7,8 +7,10 @@ import logging
 from pathlib import Path
 
 import httpx
+import subprocess
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse
+from fastapi import HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pygments import highlight
@@ -118,3 +120,31 @@ async def session_diff(request: Request, hostname: str, session_id: str) -> HTML
         "partials/diff_full.html",
         {"highlighted_diff": highlighted_html},
     )
+
+
+@app.get("/api/open/{hostname}/{session_id}")
+async def open_session(hostname: str, session_id: str) -> RedirectResponse:
+    """Open a session worktree in Windsurf using the local CLI."""
+    assert poller is not None
+
+    target = None
+    for session in poller.get_all_sessions():
+        if session.hostname == hostname and session.session_id == session_id:
+            target = session
+            break
+
+    if target is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    try:
+        subprocess.run(
+            ["surf", "--reuse-window", target.worktree_path],
+            timeout=5,
+            check=False,
+        )
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=500, detail="surf CLI not found") from e
+    except subprocess.TimeoutExpired as e:
+        raise HTTPException(status_code=504, detail="surf command timed out") from e
+
+    return RedirectResponse(url="/", status_code=302)
