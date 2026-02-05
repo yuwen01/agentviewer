@@ -1,0 +1,30 @@
+<div class="session-card {% if session.status.value == 'needs_input' %}needs-input{% endif %}">
+    <div class="card-header">
+        {% if session.status.value == 'needs_input' %}
+        <span class="badge badge-needs-input">NEEDS INPUT</span>
+        {% elif session.status.value == 'active' %}
+        <span class="badge badge-active">ACTIVE</span>
+        {% else %}
+        <span class="badge badge-idle">IDLE</span>
+        {% endif %}
+        <span class="hostname">{{ session.hostname }}</span>
+    </div>
+    <div class="card-body">
+        <div class="worktree-path">{{ session.worktree_path }}</div>
+        {% if session.git_branch %}
+        <div class="git-branch">{{ session.git_branch }}</div>
+        {% endif %}
+        {% if session.windsurf_link %}
+        <a href="{{ session.windsurf_link }}" class="windsurf-link">Open in Windsurf</a>
+        {% endif %}
+        {% if session.diff.files_changed > 0 %}
+        <div class="diff-summary"
+             hx-get="/api/sessions/{{ session.hostname }}/{{ session.session_id }}/diff"
+             hx-target="#diff-{{ session.session_id }}"
+             hx-swap="innerHTML">
+            {{ session.diff.files_changed }} files, +{{ session.diff.insertions }} -{{ session.diff.deletions }}
+        </div>
+        {% endif %}
+        <div id="diff-{{ session.session_id }}" class="diff-content"></div>
+    </div>
+</div>

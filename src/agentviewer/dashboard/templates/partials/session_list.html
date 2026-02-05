@@ -1,0 +1,18 @@
+{% if errors %}
+<div class="errors">
+    {% for hostname, message in errors.items() %}
+    <div class="error-card">
+        <span class="error-icon">!</span>
+        <strong>{{ hostname }}</strong>: {{ message }}
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+
+{% if sessions %}
+    {% for session in sessions %}
+        {% include "partials/session_card.html" %}
+    {% endfor %}
+{% else %}
+    <p class="no-sessions">No active sessions found</p>
+{% endif %}

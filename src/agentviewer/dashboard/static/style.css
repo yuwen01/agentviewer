@@ -1,0 +1,224 @@
+/* AgentViewer Dashboard Styles */
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background-color: #f5f5f5;
+    color: #333;
+    line-height: 1.6;
+}
+
+header {
+    background-color: #1a1a2e;
+    color: #fff;
+    padding: 1rem 2rem;
+    margin-bottom: 1.5rem;
+}
+
+header h1 {
+    font-size: 1.5rem;
+    font-weight: 600;
+}
+
+main {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 0 1rem;
+}
+
+/* Session Cards */
+.session-card {
+    background: #fff;
+    border: 1px solid #e0e0e0;
+    border-radius: 8px;
+    padding: 1rem 1.25rem;
+    margin-bottom: 1rem;
+    border-left: 4px solid transparent;
+    transition: box-shadow 0.2s ease;
+}
+
+.session-card:hover {
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+}
+
+.session-card.needs-input {
+    border-left-color: #e74c3c;
+}
+
+.card-header {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 0.75rem;
+}
+
+.card-body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.hostname {
+    font-weight: 600;
+    color: #555;
+}
+
+/* Status Badges */
+.badge {
+    display: inline-block;
+    padding: 0.2rem 0.6rem;
+    border-radius: 4px;
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+}
+
+.badge-needs-input {
+    background-color: #e74c3c;
+    color: #fff;
+    animation: pulse 2s infinite;
+}
+
+.badge-active {
+    background-color: #27ae60;
+    color: #fff;
+}
+
+.badge-idle {
+    background-color: #95a5a6;
+    color: #fff;
+}
+
+@keyframes pulse {
+    0% {
+        opacity: 1;
+    }
+    50% {
+        opacity: 0.7;
+    }
+    100% {
+        opacity: 1;
+    }
+}
+
+/* Monospace elements */
+.worktree-path,
+.git-branch,
+.diff-content {
+    font-family: "SF Mono", "Fira Code", "Fira Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+    font-size: 0.875rem;
+}
+
+.worktree-path {
+    color: #2c3e50;
+    word-break: break-all;
+}
+
+.git-branch {
+    color: #8e44ad;
+}
+
+.git-branch::before {
+    content: "\2387 ";
+}
+
+/* Windsurf link */
+.windsurf-link {
+    color: #2980b9;
+    text-decoration: none;
+    font-size: 0.875rem;
+}
+
+.windsurf-link:hover {
+    text-decoration: underline;
+}
+
+/* Diff summary */
+.diff-summary {
+    cursor: pointer;
+    color: #7f8c8d;
+    font-size: 0.875rem;
+    padding: 0.25rem 0;
+}
+
+.diff-summary:hover {
+    color: #2980b9;
+}
+
+/* Diff content */
+.diff-content pre {
+    background: #fafafa;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    overflow-x: auto;
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    margin-top: 0.5rem;
+}
+
+/* Error cards */
+.errors {
+    margin-bottom: 1rem;
+}
+
+.error-card {
+    background: #fdf2f2;
+    border: 1px solid #f5c6cb;
+    border-radius: 4px;
+    padding: 0.75rem 1rem;
+    margin-bottom: 0.5rem;
+    color: #721c24;
+    font-size: 0.875rem;
+}
+
+.error-icon {
+    display: inline-block;
+    width: 1.25rem;
+    height: 1.25rem;
+    background: #e74c3c;
+    color: #fff;
+    border-radius: 50%;
+    text-align: center;
+    line-height: 1.25rem;
+    font-size: 0.75rem;
+    font-weight: 700;
+    margin-right: 0.5rem;
+}
+
+.no-sessions {
+    text-align: center;
+    color: #7f8c8d;
+    padding: 3rem 1rem;
+    font-size: 1.125rem;
+}
+
+/* Pygments syntax highlighting */
+.highlight .hll { background-color: #ffffcc }
+.highlight .gi { color: #22863a; background-color: #f0fff4 }  /* inserted */
+.highlight .gd { color: #cb2431; background-color: #ffeef0 }  /* deleted */
+.highlight .gh { color: #005cc5; font-weight: bold }           /* header */
+.highlight .gu { color: #6f42c1; font-weight: bold }           /* hunk info */
+.highlight .gi .x { color: #22863a; background-color: #acf2bd } /* inserted strong */
+.highlight .gd .x { color: #cb2431; background-color: #fdb8c0 } /* deleted strong */
+
+/* Responsive */
+@media (max-width: 768px) {
+    header {
+        padding: 0.75rem 1rem;
+    }
+
+    main {
+        padding: 0 0.5rem;
+    }
+
+    .session-card {
+        padding: 0.75rem 1rem;
+    }
+}

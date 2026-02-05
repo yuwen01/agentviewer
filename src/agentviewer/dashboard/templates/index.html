@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<header>
+    <h1>AgentViewer</h1>
+</header>
+<main>
+    <div id="session-list"
+         hx-get="/api/sessions"
+         hx-trigger="load, every 30s"
+         hx-swap="innerHTML">
+        <p>Loading sessions...</p>
+    </div>
+</main>
+{% endblock %}
