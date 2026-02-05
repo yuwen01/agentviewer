@@ -10,16 +10,20 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
 
 from agentviewer.daemon.discovery import (
     RunningProcess,
+    discover_sessions,
     find_claude_processes,
     is_process_alive,
     parse_ide_locks,
+    scan_session_files,
 )
+from agentviewer.models import SessionStatus
 
 
 def _create_proc_entry(
@@ -345,3 +349,345 @@ class TestRunningProcessDataclass:
         """RunningProcess should store session_id_hint when provided."""
         proc = RunningProcess(pid=200, cwd="/home/user", session_id_hint="sess-abc")
         assert proc.session_id_hint == "sess-abc"
+
+
+# ──────────────────────────────────────────────────────────
+# T04: Session discovery + correlation tests
+# ──────────────────────────────────────────────────────────
+
+
+def _write_jsonl(filepath: Path, lines: list[dict]) -> None:
+    """Helper to write a list of dicts as JSONL lines to a file."""
+    with open(filepath, "w") as f:
+        for line in lines:
+            f.write(json.dumps(line) + "\n")
+
+
+def _make_user_line(
+    cwd: str,
+    session_id: str,
+    git_branch: str = "main",
+    slug: str = "test-slug",
+    uuid: str = "msg-u-1",
+    timestamp: str = "2026-02-05T00:30:00.000Z",
+) -> dict:
+    """Build a realistic user JSONL line."""
+    return {
+        "parentUuid": "00000000-0000-0000-0000-000000000000",
+        "isSidechain": False,
+        "cwd": cwd,
+        "sessionId": session_id,
+        "version": "2.1.31",
+        "gitBranch": git_branch,
+        "slug": slug,
+        "type": "user",
+        "message": {"role": "user", "content": "do something"},
+        "uuid": uuid,
+        "timestamp": timestamp,
+    }
+
+
+def _make_assistant_text_line(
+    uuid: str = "msg-a-1",
+    timestamp: str = "2026-02-05T00:30:05.000Z",
+) -> dict:
+    """Build a realistic assistant text JSONL line (triggers needs_input)."""
+    return {
+        "parentUuid": "msg-u-1",
+        "isSidechain": False,
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [{"type": "text", "text": "Here is the result."}],
+        },
+        "uuid": uuid,
+        "timestamp": timestamp,
+    }
+
+
+def _make_assistant_tool_use_line(
+    uuid: str = "msg-a-2",
+    timestamp: str = "2026-02-05T00:30:05.000Z",
+) -> dict:
+    """Build a realistic assistant tool_use JSONL line (does NOT trigger needs_input)."""
+    return {
+        "parentUuid": "msg-u-1",
+        "isSidechain": False,
+        "type": "assistant",
+        "message": {
+            "role": "assistant",
+            "content": [
+                {
+                    "type": "tool_use",
+                    "id": "toolu_01ABC",
+                    "name": "Write",
+                    "input": {"file_path": "/tmp/test.py", "content": "pass"},
+                }
+            ],
+        },
+        "uuid": uuid,
+        "timestamp": timestamp,
+    }
+
+
+class TestScanSessionFiles:
+    """Tests for scan_session_files function."""
+
+    def test_scan_session_files_normal(self, sample_claude_dir: Path) -> None:
+        """2 projects, 3 sessions total — should find all 3."""
+        results = scan_session_files(sample_claude_dir)
+
+        assert len(results) == 3
+
+        session_ids = {r["session_id"] for r in results}
+        assert session_ids == {"session-aaa-111", "session-aaa-222", "session-bbb-111"}
+
+        # Verify metadata was extracted
+        for r in results:
+            assert r["cwd"] != ""
+            assert r["session_id"] != ""
+            assert r["last_activity"] is not None
+
+    def test_scan_session_files_empty(self, tmp_path: Path) -> None:
+        """No projects directory — should return empty list."""
+        claude_dir = tmp_path / ".claude"
+        claude_dir.mkdir()
+        # No projects dir at all
+
+        results = scan_session_files(claude_dir)
+        assert results == []
+
+    def test_scan_session_files_no_jsonl(self, tmp_path: Path) -> None:
+        """Project dir with no JSONL files — should return empty list."""
+        claude_dir = tmp_path / ".claude"
+        projects_dir = claude_dir / "projects"
+        project_dir = projects_dir / "-home-user-proj"
+        project_dir.mkdir(parents=True)
+
+        # Only non-JSONL files
+        (project_dir / "memory").mkdir()
+        (project_dir / "notes.txt").write_text("hello")
+
+        results = scan_session_files(claude_dir)
+        assert results == []
+
+    def test_scan_session_files_parse_error(self, tmp_path: Path) -> None:
+        """JSONL file that fails to parse (no user message) should be skipped, not crash."""
+        claude_dir = tmp_path / ".claude"
+        projects_dir = claude_dir / "projects"
+        project_dir = projects_dir / "-home-user-proj"
+        project_dir.mkdir(parents=True)
+
+        # Bad JSONL file — contains only garbage, no valid user message
+        bad_file = project_dir / "bad-session.jsonl"
+        bad_file.write_text("this is not json\n{}\n{\"type\": \"progress\"}\n")
+
+        # Good JSONL file alongside it
+        good_file = project_dir / "good-session.jsonl"
+        _write_jsonl(good_file, [
+            _make_user_line(
+                cwd="/home/user/proj",
+                session_id="good-session",
+                slug="good-slug",
+            ),
+            _make_assistant_text_line(),
+        ])
+
+        results = scan_session_files(claude_dir)
+
+        # Should only find the good session
+        assert len(results) == 1
+        assert results[0]["session_id"] == "good-session"
+
+
+class TestDiscoverSessions:
+    """Tests for discover_sessions function — correlation logic."""
+
+    def _setup_session(
+        self,
+        tmp_path: Path,
+        claude_dir: Path,
+        session_id: str,
+        cwd: str,
+        git_branch: str = "main",
+        slug: str = "test-slug",
+        needs_input: bool = False,
+    ) -> Path:
+        """Helper to create a JSONL session file inside the proper projects structure."""
+        # Derive project dir name from cwd (replace / with -)
+        project_name = cwd.replace("/", "-")
+        project_dir = claude_dir / "projects" / project_name
+        project_dir.mkdir(parents=True, exist_ok=True)
+
+        lines = [
+            _make_user_line(
+                cwd=cwd,
+                session_id=session_id,
+                git_branch=git_branch,
+                slug=slug,
+            ),
+        ]
+        if needs_input:
+            lines.append(_make_assistant_text_line())
+        else:
+            lines.append(_make_assistant_tool_use_line())
+
+        filepath = project_dir / f"{session_id}.jsonl"
+        _write_jsonl(filepath, lines)
+        return filepath
+
+    def _setup_proc_claude(
+        self,
+        proc_dir: Path,
+        pid: int,
+        cwd: str,
+    ) -> None:
+        """Helper to create a mock /proc entry for a running Claude process."""
+        pid_dir = proc_dir / str(pid)
+        pid_dir.mkdir(parents=True, exist_ok=True)
+
+        cmdline = f"node\x00/path/@anthropic-ai/claude-code/cli.js"
+        (pid_dir / "cmdline").write_bytes(cmdline.encode("utf-8"))
+        (pid_dir / "stat").write_text(f"{pid} (node) S 1 {pid} {pid}")
+
+        # Create the cwd target directory so the symlink resolves
+        cwd_path = Path(cwd)
+        cwd_path.mkdir(parents=True, exist_ok=True)
+
+        cwd_link = pid_dir / "cwd"
+        if cwd_link.exists() or cwd_link.is_symlink():
+            cwd_link.unlink()
+        cwd_link.symlink_to(cwd)
+
+    def test_discover_sessions_active(self, tmp_path: Path) -> None:
+        """Session with matching running process, needs_input=False -> ACTIVE."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        cwd = str(tmp_path / "projects" / "myapp")
+        self._setup_session(tmp_path, claude_dir, "sess-1", cwd, needs_input=False)
+        self._setup_proc_claude(proc_dir, pid=1000, cwd=cwd)
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 1
+        assert sessions[0].session_id == "sess-1"
+        assert sessions[0].status == SessionStatus.ACTIVE
+        assert sessions[0].needs_input is False
+
+    def test_discover_sessions_needs_input(self, tmp_path: Path) -> None:
+        """Session with matching process, needs_input=True -> NEEDS_INPUT."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        cwd = str(tmp_path / "projects" / "myapp")
+        self._setup_session(tmp_path, claude_dir, "sess-2", cwd, needs_input=True)
+        self._setup_proc_claude(proc_dir, pid=2000, cwd=cwd)
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 1
+        assert sessions[0].session_id == "sess-2"
+        assert sessions[0].status == SessionStatus.NEEDS_INPUT
+        assert sessions[0].needs_input is True
+
+    def test_discover_sessions_idle(self, tmp_path: Path) -> None:
+        """Session with no matching process -> IDLE."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        cwd = str(tmp_path / "projects" / "myapp")
+        self._setup_session(tmp_path, claude_dir, "sess-3", cwd, needs_input=False)
+        # No running process
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 1
+        assert sessions[0].session_id == "sess-3"
+        assert sessions[0].status == SessionStatus.IDLE
+
+    def test_discover_sessions_max_age_filter(self, tmp_path: Path) -> None:
+        """Old session (older than max_age_hours) should be filtered out."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        cwd = str(tmp_path / "projects" / "myapp")
+        filepath = self._setup_session(tmp_path, claude_dir, "sess-old", cwd)
+
+        # Set the file modification time to 48 hours ago
+        old_time = datetime.now(tz=timezone.utc).timestamp() - (48 * 3600)
+        os.utime(filepath, (old_time, old_time))
+
+        sessions = discover_sessions(claude_dir, max_age_hours=24, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 0
+
+    def test_discover_sessions_multiple_workstations(self, tmp_path: Path) -> None:
+        """Multiple sessions across different cwds, some active, some idle."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        cwd_a = str(tmp_path / "projects" / "app-a")
+        cwd_b = str(tmp_path / "projects" / "app-b")
+        cwd_c = str(tmp_path / "projects" / "app-c")
+
+        self._setup_session(tmp_path, claude_dir, "sess-a", cwd_a, needs_input=False)
+        self._setup_session(tmp_path, claude_dir, "sess-b", cwd_b, needs_input=True)
+        self._setup_session(tmp_path, claude_dir, "sess-c", cwd_c, needs_input=False)
+
+        # Only app-a and app-b have running processes
+        self._setup_proc_claude(proc_dir, pid=3001, cwd=cwd_a)
+        self._setup_proc_claude(proc_dir, pid=3002, cwd=cwd_b)
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 3
+        status_map = {s.session_id: s.status for s in sessions}
+        assert status_map["sess-a"] == SessionStatus.ACTIVE
+        assert status_map["sess-b"] == SessionStatus.NEEDS_INPUT
+        assert status_map["sess-c"] == SessionStatus.IDLE
+
+    def test_discover_sessions_symlink_resolution(self, tmp_path: Path) -> None:
+        """CWD with symlinks should still match the process cwd after resolution."""
+        claude_dir = tmp_path / ".claude"
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        # Create a real directory
+        real_dir = tmp_path / "real_projects" / "myapp"
+        real_dir.mkdir(parents=True)
+
+        # Create a symlink to it
+        symlink_dir = tmp_path / "symlinked_projects"
+        symlink_dir.mkdir(parents=True)
+        symlink_path = symlink_dir / "myapp"
+        symlink_path.symlink_to(real_dir)
+
+        # Session JSONL uses the symlink path as cwd
+        cwd_in_jsonl = str(symlink_path)
+        self._setup_session(tmp_path, claude_dir, "sess-sym", cwd_in_jsonl, needs_input=False)
+
+        # Process is running with the real resolved path
+        self._setup_proc_claude(proc_dir, pid=4000, cwd=str(real_dir))
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert len(sessions) == 1
+        assert sessions[0].session_id == "sess-sym"
+        assert sessions[0].status == SessionStatus.ACTIVE
+
+    def test_discover_sessions_empty(self, tmp_path: Path) -> None:
+        """No sessions found — empty claude dir returns empty list."""
+        claude_dir = tmp_path / ".claude"
+        claude_dir.mkdir()
+        proc_dir = tmp_path / "proc"
+        proc_dir.mkdir()
+
+        sessions = discover_sessions(claude_dir, max_age_hours=9999, proc_dir=str(proc_dir))
+
+        assert sessions == []
